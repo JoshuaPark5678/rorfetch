@@ -53,6 +53,26 @@ def default_config():
     return json.loads(json.dumps(rorfetch.DEFAULTS))
 
 
+def sprite_height(card):
+    """Return the height of the white sprite drawn on a card."""
+    from PIL import Image
+
+    image = Image.open(card).convert("RGBA")
+    pixels = image.load()
+    top = image.height
+    bottom = -1
+
+    for y in range(image.height):
+        for x in range(image.width):
+            red, green, blue, alpha = pixels[x, y]
+
+            if alpha > 20 and red > 240 and green > 240 and blue > 240:
+                top = min(top, y)
+                bottom = max(bottom, y)
+
+    return bottom - top + 1
+
+
 class TestDataset(unittest.TestCase):
     def setUp(self):
         self.items = rorfetch.load_items(ROOT / "data" / "items.json")
@@ -293,6 +313,46 @@ class TestImageRenderer(unittest.TestCase):
 
         config["art"]["mode"] = "kitty"
         self.assertEqual(rorfetch.choose_image_renderer(config), "kitty")
+
+
+class TestCardScaling(unittest.TestCase):
+    def test_different_canvas_sizes_draw_at_the_same_size(self):
+        # Wiki icons arrive as 128 and 256 px canvases. Both must draw the
+        # sprite at the same size on the card, otherwise the 128 px items
+        # look shrunken next to the 256 px ones.
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+
+        temporary = Path(tempfile.mkdtemp())
+        original_cache = rorfetch.CACHE_DIR
+        rorfetch.CACHE_DIR = temporary
+
+        try:
+            heights = []
+
+            for size in (128, 256):
+                icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                draw = ImageDraw.Draw(icon)
+                left = size * 3 // 8
+                draw.rectangle(
+                    (left, 0, size - left, size),
+                    fill=(255, 255, 255, 255),
+                )
+                icon_path = temporary / f"icon-{size}.png"
+                icon.save(icon_path)
+
+                card = rorfetch.compose_card(
+                    icon_path, sample_item(), default_config(), True
+                )
+                heights.append(sprite_height(card))
+
+            self.assertGreater(heights[0], 0)
+            self.assertAlmostEqual(heights[0], heights[1], delta=2)
+        finally:
+            rorfetch.CACHE_DIR = original_cache
+            shutil.rmtree(temporary)
 
 
 class TestIconUrls(unittest.TestCase):

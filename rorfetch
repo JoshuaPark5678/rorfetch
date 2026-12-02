@@ -37,7 +37,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
+
+# Bumped when the card drawing changes, so cached cards from an older
+# layout are not reused.
+CARD_LAYOUT = 2
 
 # Paths are resolved once at import time so every function can use them
 # without repeating the XDG logic.
@@ -782,7 +786,11 @@ def compose_card(icon_path, item, config, refresh):
     # icon_path already carries a hash of the image URL, so switching
     # from the API thumbnail to a wiki icon produces a new card name.
     icon_key = Path(icon_path).stem
-    card_name = f"{icon_key}-{size}-{card_color}-{card_background_key}.png"
+    # The layout version changes whenever the drawing changes, so old
+    # cards are rebuilt instead of being shown with the previous scaling.
+    card_name = (
+        f"{icon_key}-{size}-{card_color}-{card_background_key}-v{CARD_LAYOUT}.png"
+    )
     destination = card_dir / card_name
 
     if destination.exists() and not refresh:
@@ -825,12 +833,32 @@ def compose_card(icon_path, item, config, refresh):
         width=max(1, size // 160),
     )
 
-    # Fit the icon inside the card with even padding.
+    # Fit the icon inside the card with even padding. The wiki icons are
+    # square canvases but the sprite inside them varies: some fill the
+    # canvas, others are tall and narrow with clear space at the sides.
+    # Scaling the canvas would therefore make narrow sprites look small,
+    # so trim the clear border first and scale the sprite itself to the
+    # same longest edge on every card.
     padding = size // 7
     inner_size = size - (padding * 2)
 
     icon_copy = icon.copy()
-    icon_copy.thumbnail((inner_size, inner_size), Image.LANCZOS)
+    # The alpha channel gives the real sprite bounds. Some PNGs keep
+    # colour data in fully transparent pixels, which would widen the box.
+    visible = icon_copy.getchannel("A").getbbox()
+
+    if visible:
+        icon_copy = icon_copy.crop(visible)
+
+    # Scale so the sprite's longest edge fills the inner box. thumbnail()
+    # cannot be used here because it never enlarges, and the wiki icons
+    # come in a mix of 128 and 256 px canvases. Without normalising, the
+    # smaller canvases would draw at a smaller size on the card.
+    scale = inner_size / max(icon_copy.width, icon_copy.height)
+    target_width = max(1, round(icon_copy.width * scale))
+    target_height = max(1, round(icon_copy.height * scale))
+
+    icon_copy = icon_copy.resize((target_width, target_height), Image.LANCZOS)
 
     position_x = (size - icon_copy.width) // 2
     position_y = (size - icon_copy.height) // 2

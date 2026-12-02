@@ -2,6 +2,15 @@
 
 All notable changes to rorfetch are recorded here.
 
+## 1.2.1 - 2026-12-02
+
+- Item sprites now draw at a consistent size: the clear border is trimmed
+  and the sprite is scaled to the same longest edge, so 128 px and 256 px
+  wiki icons no longer look different sizes
+- Sprites are centred on their visible pixels rather than the canvas
+- Cached cards carry a layout version, so the new scaling replaces old
+  cards automatically
+
 ## 1.2.0 - 2026-12-02
 
 - Item icons now come from the community wiki at 128 or 256 px instead of

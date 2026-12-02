@@ -32,6 +32,8 @@ normal run makes no network requests.
 - Item name, rarity, effect text, stacking type and cooldown
 - Rarity coloured card behind the icon
 - Icons at the game's native 128 or 256 px, not the API's 33 px thumbnails
+- Every sprite scaled to the same size, so tall and narrow items do not
+  look smaller than square ones
 - Native, full resolution image in Kitty, WezTerm and Ghostty
 - ANSI art fallback rendered by chafa, so it also works in Alacritty,
   tmux and over SSH
