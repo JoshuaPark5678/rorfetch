@@ -4,20 +4,7 @@
 an item, draws its icon next to your system information, and prints the
 item's rarity and effect underneath the name.
 
-```
-  ┌────────────────┐    Armor-Piercing Rounds
-  │                │    Common item
-  │   item sprite  │    Deal an addition 20% damage (+20% per stack) to bosses
-  │                │    Stacking  Linear
-  └────────────────┘
-                        jesh@sleeper
-                        OS  Arch Linux x86_64
-                        Host  83KT (IdeaPad 5 2-in-1 14AKP10)
-                        Kernel  Linux 7.3.6-arch1-2
-                        CPU  AMD Ryzen AI 7 350 (16) @ 2.00 GHz
-                        Memory  8.19 GiB / 14.29 GiB (57%)
-                        ...
-```
+![rorfetch running in kitty, showing the Stone Flux Pauldron](assets/screenshot.png)
 
 The item is different on every run unless you ask for a specific one.
 Item data comes from the community Risk of Rain 2 API, and the icons come
