@@ -138,11 +138,22 @@ def normalise_record(record, rarity_fallback):
 
     rarity = (record.get("rarity") or rarity_fallback).strip()
     description = (record.get("description") or "").strip()
+    cooldown = (record.get("cooldown") or "").strip()
+
+    # A few API records repeat the rarity in the cooldown field, for
+    # example Corpsebloom has cooldown "Lunar". That is obviously a data
+    # entry mistake, so treat it as no cooldown instead of printing
+    # "Cooldown Lunar" next to the item.
+    if cooldown.lower() == rarity.lower():
+        cooldown = "None"
+
     # The API occasionally double spaces sentences. Normalise to one space.
     description = re.sub(r"\s+", " ", description)
     # Some descriptions run a value straight into a bracket, as in
     # "damage(+20% per stack)". A space makes the text easier to read.
     description = re.sub(r"(\S)\(", r"\1 (", description)
+    # A few sentences run together, as in "5 seconds.The plant heals".
+    description = re.sub(r"([.!?])([A-Za-z])", r"\1 \2", description)
 
     item = {
         "name": name,
@@ -151,7 +162,7 @@ def normalise_record(record, rarity_fallback):
         "color": (record.get("color") or "").strip(),
         "description": description,
         "stack_type": (record.get("stackType") or "").strip(),
-        "cooldown": (record.get("cooldown") or "").strip(),
+        "cooldown": cooldown,
         "image_url": image_url,
         "image_large_url": large_image_url(image_url),
         "api_id": record.get("_id", ""),

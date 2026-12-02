@@ -8,6 +8,7 @@ with:
 """
 
 import json
+import random
 import shutil
 import tempfile
 import unittest
@@ -77,6 +78,19 @@ class TestDataset(unittest.TestCase):
         for item in self.items:
             self.assertIn(item["rarity"], rorfetch.RARITY_ORDER)
 
+    def test_rarity_order_matches_the_dataset(self):
+        # Advertising a rarity that has no items makes --rarity useless,
+        # so the two lists must stay in sync.
+        present = []
+
+        for item in self.items:
+            rarity = item["rarity"]
+
+            if rarity not in present:
+                present.append(rarity)
+
+        self.assertEqual(set(present), set(rorfetch.RARITY_ORDER))
+
 
 class TestSelection(unittest.TestCase):
     def setUp(self):
@@ -115,6 +129,65 @@ class TestSelection(unittest.TestCase):
         with self.assertRaises(rorfetch.Fail):
             rorfetch.normalise_rarities(["mythic"])
 
+    def test_multiword_rarity_is_matched_when_quoted(self):
+        result = rorfetch.normalise_rarities(["Elite Equipment"])
+        self.assertEqual(result, ["Equipment"])
+
+    def test_lunar_equipment_alias_uses_lunar_items(self):
+        result = rorfetch.normalise_rarities(["Lunar Equipment"])
+        self.assertEqual(result, ["Lunar"])
+
+    def test_chest_mode_never_picks_non_chest_rarities(self):
+        items = [
+            {"name": "Common One", "slug": "c1", "rarity": "Common", "image_url": "x"},
+            {"name": "Common Two", "slug": "c2", "rarity": "Common", "image_url": "x"},
+            {"name": "Boss One", "slug": "b1", "rarity": "Boss", "image_url": "x"},
+        ]
+        rng = random.Random(7)
+
+        for _ in range(100):
+            picked = rorfetch.pick_item(
+                rng, items, "chest", rorfetch.DEFAULTS["selection"]["weights"], "small"
+            )
+            self.assertEqual(picked["rarity"], "Common")
+
+    def test_chest_mode_rejects_rarities_that_are_not_in_chests(self):
+        items = [
+            {"name": "Boss One", "slug": "b1", "rarity": "Boss", "image_url": "x"},
+        ]
+
+        with self.assertRaises(rorfetch.Fail):
+            rorfetch.pick_item(
+                random.Random(1),
+                items,
+                "chest",
+                rorfetch.DEFAULTS["selection"]["weights"],
+                "small",
+            )
+
+    def test_rarity_weights_do_not_depend_on_item_counts(self):
+        # Four commons and one legendary, with equal rarity weights. The
+        # legendary must still be picked about half the time.
+        items = [
+            {"name": "C1", "slug": "c1", "rarity": "Common", "image_url": "x"},
+            {"name": "C2", "slug": "c2", "rarity": "Common", "image_url": "x"},
+            {"name": "C3", "slug": "c3", "rarity": "Common", "image_url": "x"},
+            {"name": "C4", "slug": "c4", "rarity": "Common", "image_url": "x"},
+            {"name": "L1", "slug": "l1", "rarity": "Legendary", "image_url": "x"},
+        ]
+        weights = {"Common": 1, "Legendary": 1}
+        rng = random.Random(11)
+        legendary = 0
+
+        for _ in range(400):
+            picked = rorfetch.pick_item(rng, items, "weighted", weights, "small")
+
+            if picked["rarity"] == "Legendary":
+                legendary = legendary + 1
+
+        self.assertGreater(legendary, 120)
+        self.assertLess(legendary, 280)
+
 
 class TestConfig(unittest.TestCase):
     def test_deep_merge_keeps_unset_keys(self):
@@ -135,6 +208,26 @@ class TestConfig(unittest.TestCase):
     def test_unknown_rarity_uses_api_colour(self):
         item = {"rarity": "Mystery", "color": "Green"}
         self.assertEqual(rorfetch.rarity_color(item, default_config()), "#3DD68C")
+
+    def test_legacy_weighted_config_still_works(self):
+        temporary = Path(tempfile.mkdtemp())
+        try:
+            path = temporary / "config.json"
+            path.write_text('{"selection": {"weighted": true}}', encoding="utf-8")
+            config = rorfetch.load_config(path)
+            self.assertEqual(config["selection"]["mode"], "weighted")
+        finally:
+            shutil.rmtree(temporary)
+
+    def test_old_art_mode_names_are_translated(self):
+        config = default_config()
+        config["art"]["mode"] = "always"
+        rorfetch.validate_config(config)
+        self.assertEqual(config["art"]["mode"], "chafa")
+
+        config["art"]["mode"] = "never"
+        rorfetch.validate_config(config)
+        self.assertEqual(config["art"]["mode"], "none")
 
 
 class TestFormatting(unittest.TestCase):
@@ -183,10 +276,24 @@ class TestFormatting(unittest.TestCase):
         self.assertTrue(rorfetch.meaningful_value("Linear"))
 
 
+class TestImageRenderer(unittest.TestCase):
+    def test_forced_renderers(self):
+        config = default_config()
+
+        config["art"]["mode"] = "none"
+        self.assertEqual(rorfetch.choose_image_renderer(config), "none")
+
+        config["art"]["mode"] = "chafa"
+        self.assertEqual(rorfetch.choose_image_renderer(config), "chafa")
+
+        config["art"]["mode"] = "kitty"
+        self.assertEqual(rorfetch.choose_image_renderer(config), "kitty")
+
+
 class TestFastfetchConfig(unittest.TestCase):
     def test_no_art_gives_no_logo(self):
         config = default_config()
-        result = rorfetch.build_fastfetch_config(sample_item(), config, None, None)
+        result = rorfetch.build_fastfetch_config(sample_item(), config, "none", None, None)
 
         self.assertEqual(result["logo"]["type"], "none")
         self.assertIn("modules", result)
@@ -194,14 +301,32 @@ class TestFastfetchConfig(unittest.TestCase):
     def test_art_gives_file_logo(self):
         config = default_config()
         art = Path("/tmp/example.ans")
-        result = rorfetch.build_fastfetch_config(sample_item(), config, art, None)
+        result = rorfetch.build_fastfetch_config(sample_item(), config, "chafa", art, None)
 
         self.assertEqual(result["logo"]["type"], "file-raw")
         self.assertEqual(result["logo"]["source"], str(art))
 
+    def test_kitty_renderer_uses_a_native_image(self):
+        config = default_config()
+        card = Path("/tmp/example.png")
+        result = rorfetch.build_fastfetch_config(sample_item(), config, "kitty", None, card)
+
+        self.assertEqual(result["logo"]["type"], "kitty-direct")
+        self.assertEqual(result["logo"]["source"], str(card))
+        self.assertEqual(result["logo"]["width"], config["logo"]["width"])
+        self.assertEqual(result["logo"]["height"], config["logo"]["height"])
+
+    def test_kitty_without_a_card_gives_no_logo(self):
+        config = default_config()
+        result = rorfetch.build_fastfetch_config(sample_item(), config, "kitty", None, None)
+
+        self.assertEqual(result["logo"]["type"], "none")
+
     def test_written_config_is_valid_json(self):
         config = default_config()
-        generated = rorfetch.build_fastfetch_config(sample_item(), config, None, None)
+        generated = rorfetch.build_fastfetch_config(
+            sample_item(), config, "none", None, None
+        )
 
         temporary = Path(tempfile.mkdtemp())
         try:

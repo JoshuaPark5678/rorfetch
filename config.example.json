@@ -8,7 +8,7 @@
     "card_background": "#141414"
   },
   "selection": {
-    "weighted": false,
+    "mode": "uniform",
     "weights": {
       "Common": 100,
       "Uncommon": 30,
@@ -16,10 +16,9 @@
       "Boss": 1,
       "Lunar": 2,
       "Void": 2,
-      "Equipment": 6,
-      "Lunar Equipment": 2,
-      "Elite Equipment": 2
-    }
+      "Equipment": 6
+    },
+    "chest": "small"
   },
   "layout": {
     "separator": "  ",
@@ -60,9 +59,7 @@
       "Boss": "#FFC94A",
       "Lunar": "#6FB7FF",
       "Void": "#B36BFF",
-      "Equipment": "#FF9F43",
-      "Lunar Equipment": "#7FD8FF",
-      "Elite Equipment": "#FF7B72"
+      "Equipment": "#FF9F43"
     }
   }
 }

@@ -25,13 +25,14 @@ cached, so a normal run makes no network requests.
 
 ## Features
 
-- Random item on every run, with optional rarity weighting
+- Random item on every run, picked uniformly, by rarity weight, or with
+  real chest odds
 - Item name, rarity, effect text, stacking type and cooldown
 - Rarity coloured card behind the icon
-- Works without a graphics protocol: the icon is rendered as ANSI art by
-  chafa, so it also works in Alacritty, tmux and over SSH
-- Native Kitty image support when chafa is not installed
-- Icons and rendered art cached under `~/.cache/rorfetch`
+- Native, full resolution image in Kitty, WezTerm and Ghostty
+- ANSI art fallback rendered by chafa, so it also works in Alacritty,
+  tmux and over SSH
+- Icons, cards and rendered art cached under `~/.cache/rorfetch`
 - Offline mode, prefetch mode and a `--doctor` check
 - Text-only mode that still shows the item information
 - All flags of fastfetch can be passed through
@@ -42,14 +43,13 @@ cached, so a normal run makes no network requests.
 | --- | --- | --- |
 | fastfetch | the system information | `pacman -S fastfetch` |
 | Python 3.9 or newer | running rorfetch | `pacman -S python` |
-| chafa | turning the icon into terminal art | `pacman -S chafa` |
+| chafa | ANSI art fallback | `pacman -S chafa` |
 | Pillow | drawing the rarity card | `pacman -S python-pillow` |
 
-Pillow is optional. Without it the icon is used directly, without the
-rounded card. Without chafa, rorfetch tries the terminal's native image
-protocol and otherwise prints the item block without a picture.
-
-A truecolour terminal is recommended. Any modern terminal emulator works.
+Both chafa and Pillow are optional. A terminal with Kitty graphics support
+gets the sharp card image directly. Without one, chafa turns the card into
+ANSI art. Without Pillow the raw icon is used, without the rounded card,
+and without either the item block is printed without a picture.
 
 ## Install
 
@@ -88,9 +88,13 @@ rorfetch --item aegis             show a specific item
 rorfetch --item fire              unique partial name match
 rorfetch --seed 42                reproducible pick
 rorfetch --weighted               weight the pick by rarity
+rorfetch --chest                  use real small chest odds
+rorfetch --chest large            use real large chest odds
 rorfetch --list                   list every item, grouped by rarity
 rorfetch --rarities               show item counts per rarity
 rorfetch --json                   print the chosen item and exit
+rorfetch --image kitty            force native images
+rorfetch --image chafa            force ANSI art
 rorfetch --no-image               no picture, just the item text
 rorfetch --prefetch               download every icon now
 rorfetch --offline                never touch the network
@@ -110,10 +114,12 @@ rorfetch --init --force           overwrite an existing config file
 | `--rarity NAME` | Restrict the pool, repeatable or comma separated |
 | `--seed N` | Seed the random generator, useful for screenshots |
 | `--weighted` | Pick using `selection.weights` instead of uniformly |
-| `--uniform` | Override a `weighted: true` config for one run |
+| `--uniform` | Override the configured selection mode for one run |
+| `--chest [SIZE]` | Use real chest odds, `small` by default or `large` |
 | `--width N` | Logo width in terminal cells, overrides the config |
 | `--height N` | Logo height in terminal cells, overrides the config |
-| `--no-image` | Text only, no icon |
+| `--image MODE` | Picture style: `auto`, `kitty`, `chafa` or `none` |
+| `--no-image` | Shortcut for `--image none` |
 | `--json` | Print the selected item as JSON and exit |
 | `--list` | List items, honouring `--item` and `--rarity` |
 | `--rarities` | Print how many items each rarity has |
@@ -144,7 +150,7 @@ Add one line to your shell config:
 rorfetch
 ```
 
-The first run downloads one icon (about 2 KB). Every later run is local
+The first run downloads one icon (about 50 KB). Every later run is local
 and takes a few milliseconds plus fastfetch itself.
 
 ## Configuration
@@ -169,12 +175,13 @@ want to change.
     "card_background": "#141414"
   },
   "selection": {
-    "weighted": false,
+    "mode": "uniform",
     "weights": {
       "Common": 100,
       "Uncommon": 30,
       "Legendary": 4
-    }
+    },
+    "chest": "small"
   },
   "layout": {
     "separator": "  ",
@@ -211,10 +218,34 @@ keeps the cache small.
 
 ### Selection
 
-`weighted` uses the numbers in `weights` as relative probabilities. The
-defaults roughly follow how often each rarity shows up in a run, so
-legendaries are rare and commons are common. Missing rarities get a
-weight of 1. Unknown weights are ignored.
+`mode` decides how the item is chosen:
+
+- `uniform` gives every item the same chance. This is the default.
+- `weighted` uses the numbers in `weights` as relative probabilities for
+  each rarity. The defaults follow how often each rarity shows up in a
+  run, so legendaries are rare and commons are common. Rarities that are
+  missing from `weights` cannot be picked. Unknown keys are ignored.
+- `chest` copies the rarity chances of a real chest. The numbers come from
+  the [Risk of Rain 2 wiki](https://riskofrain2.wiki.gg/wiki/Chests) and
+  are rolled per rarity, then an item is picked from that rarity:
+
+  | Chest | Common | Uncommon | Legendary |
+  | --- | --- | --- | --- |
+  | small | 79.2% | 19.8% | 0.99% |
+  | large | 0% | 80% | 20% |
+
+  `selection.chest` is `small` or `large`. Only rarities in the table are
+  eligible, so Boss, Lunar, Void and Equipment items never appear in chest
+  mode. Use `--uniform` or `--weighted` if you want them.
+
+The `--chest`, `--weighted` and `--uniform` flags override the mode for a
+single run. The individual chances are not affected by how many items a
+rarity happens to contain.
+
+`--rarity` uses the names above. Lunar and elite equipment are not
+separate lists in the API: lunar equipment is filed under `Lunar` and
+elite equipment under `Equipment`, so `--rarity 'Lunar Equipment'` picks
+from all lunar items and `--rarity 'Elite Equipment'` from all equipment.
 
 ### Layout
 
@@ -226,10 +257,20 @@ item description; set it to `0` to use all remaining space.
 
 `mode` controls the picture:
 
-- `auto` uses chafa when it is installed, then a native terminal image,
-  then no picture
-- `always` skips the native fallback (chafa or nothing)
-- `never` is the same as `--no-image`
+- `auto` uses a native terminal image when the terminal supports Kitty
+  graphics, then ANSI art from chafa, then no picture. Pipes, SSH and tmux
+  skip the native image, because a remote terminal cannot read the local
+  file.
+- `kitty` forces the native image. Use this when detection gets it wrong,
+  for example inside a terminal multiplexer with Kitty passthrough
+  enabled.
+- `chafa` forces ANSI art, even when the terminal could show a native
+  image.
+- `none` is the same as `--no-image`.
+
+Native images keep the full card resolution, which looks sharper than
+block art. ANSI art is ordinary coloured text, so it survives pipes,
+`tmux` and SSH.
 
 `chafa_args` are appended to the chafa command. Change the symbols if
 your font does not render block characters well, for example to
@@ -281,19 +322,26 @@ If Pillow is installed, the icon is drawn on a rounded square: a dark
 plate, a rarity coloured border, and a thin inner line. The result is
 cached as a PNG. Without Pillow the raw icon is used.
 
-### 3. Terminal art
+### 3. Picture
 
-chafa turns the PNG into ANSI block art at exactly the configured cell
-size. This is why rorfetch works everywhere: the output is plain text
-with colour codes, not an image protocol. The art file is cached per
-item, size and rarity colour.
+The card is shown in one of two ways:
+
+- Native image: fastfetch's `kitty-direct` logo tells the terminal to
+  read the cached PNG itself. The image keeps its full resolution and
+  costs no extra rendering step.
+- ANSI art: chafa turns the PNG into coloured block characters at the
+  configured cell size. The art file is cached per item, size and rarity
+  colour.
+
+Native images are preferred in `auto` mode when the terminal can show
+them. chafa is the fallback for everything else.
 
 ### 4. fastfetch
 
 rorfetch writes a small config to `~/.cache/rorfetch/fastfetch.json`
 containing:
 
-- a `file-raw` logo pointing at the art file
+- a `kitty-direct` or `file-raw` logo pointing at the card or the art
 - three custom modules for the item name, rarity and description
 - optional `Stacking` and `Cooldown` rows
 - a separator and the system modules from the config
@@ -332,8 +380,17 @@ only `API_ROOT` in `tools/build_dataset.py` needs a new address.
 
 ### No picture appears
 
-Run `rorfetch --doctor`. If chafa and Pillow are missing, the tool still
-works but prints no image. Install both for the full effect.
+Run `rorfetch --doctor`. The `image` row says which renderer was chosen.
+In `auto` mode, rorfetch prints no picture only when the terminal cannot
+show native images and chafa is not installed.
+
+### The picture is blocky instead of sharp
+
+The terminal did not report Kitty graphics support, so rorfetch fell back
+to chafa. In Kitty, WezTerm or Ghostty, `rorfetch --image kitty` forces
+the native image. If that prints nothing, the terminal is not really
+Kitty capable, for example because a multiplexer is blocking the
+protocol. In that case keep chafa.
 
 ### The picture is blurry
 
@@ -388,6 +445,8 @@ checks error handling on a closed port.
 
 - Item data and icons come from the community API at
   `riskofrain2api.herokuapp.com`, which hosts the images on Cloudinary.
+- Chest rarity chances come from the community wiki's Chests page at
+  `riskofrain2.wiki.gg/wiki/Chests`.
 - Item names, descriptions and artwork belong to Hopoo Games and
   Gearbox Publishing. This is an unofficial fan project and is not
   affiliated with either company.

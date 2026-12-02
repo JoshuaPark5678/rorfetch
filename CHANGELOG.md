@@ -2,6 +2,24 @@
 
 All notable changes to rorfetch are recorded here.
 
+## 1.1.0 - 2026-12-02
+
+- Native item images in Kitty, WezTerm and Ghostty, at full resolution
+- `--image` and `art.mode` choose between `auto`, `kitty`, `chafa` and
+  `none`
+- `--chest` selects items using real small chest odds, `--chest large`
+  uses large chest odds
+- `selection.mode` replaces the old `selection.weighted` flag, which is
+  still read for compatibility
+- Rarity weights are now applied per rarity instead of per item, so a
+  large rarity does not become more likely than its weight
+- Removed "Lunar Equipment" and "Elite Equipment" from the rarity list,
+  since the API files those items under Lunar and Equipment. Both names
+  still work as aliases.
+- Clearer errors for unknown rarities, including a hint about quoting
+  names that contain spaces
+- `--doctor` reports the selected image renderer
+
 ## 1.0.0 - 2026-12-02
 
 First release.
