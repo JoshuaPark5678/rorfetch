@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import random
@@ -36,7 +37,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # Paths are resolved once at import time so every function can use them
 # without repeating the XDG logic.
@@ -698,6 +699,15 @@ def download_file(url, destination, attempts=2):
     raise OSError(f"download failed after {attempts} attempts: {last_error}")
 
 
+def icon_url(item):
+    """Return the best known URL for an item's icon.
+
+    Newer datasets carry a wiki URL in image_icon_url. Older ones only
+    have the API fields, so fall back through those.
+    """
+    return item.get("image_icon_url") or item.get("image_large_url") or item["image_url"]
+
+
 def ensure_icon(item, offline, refresh):
     """Return a cached icon path, downloading it when needed.
 
@@ -706,7 +716,16 @@ def ensure_icon(item, offline, refresh):
     icon is not treated as a fatal error.
     """
     icon_dir = ensure_directory(CACHE_DIR / "icons")
-    destination = icon_dir / (item["slug"] + ".png")
+    url = icon_url(item)
+
+    # The URL is part of the cache name. A dataset update that switches
+    # from the small API thumbnail to a larger wiki icon then downloads
+    # the new file instead of reusing the old one.
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:8]
+    destination = icon_dir / f"{item['slug']}-{digest}.png"
+
+    # Icons cached before this naming scheme stay usable offline.
+    legacy = icon_dir / (item["slug"] + ".png")
 
     if destination.exists() and not refresh:
         return destination
@@ -715,13 +734,14 @@ def ensure_icon(item, offline, refresh):
         if destination.exists():
             return destination
 
+        if legacy.exists():
+            return legacy
+
         print(
             "rorfetch: icon is not cached and --offline was given, continuing without an image",
             file=sys.stderr,
         )
         return None
-
-    url = item.get("image_large_url") or item["image_url"]
 
     try:
         download_file(url, destination)
@@ -729,8 +749,11 @@ def ensure_icon(item, offline, refresh):
         print(f"rorfetch: {error}", file=sys.stderr)
 
         if destination.exists():
-            print("rorfetch: using the cached copy instead", file=sys.stderr)
             return destination
+
+        if legacy.exists():
+            print("rorfetch: using the cached copy instead", file=sys.stderr)
+            return legacy
 
         return None
 
@@ -756,7 +779,10 @@ def compose_card(icon_path, item, config, refresh):
     card_dir = ensure_directory(CACHE_DIR / "cards")
     card_color = color.lstrip("#")
     card_background_key = background.lstrip("#")
-    card_name = f"{item['slug']}-{size}-{card_color}-{card_background_key}.png"
+    # icon_path already carries a hash of the image URL, so switching
+    # from the API thumbnail to a wiki icon produces a new card name.
+    icon_key = Path(icon_path).stem
+    card_name = f"{icon_key}-{size}-{card_color}-{card_background_key}.png"
     destination = card_dir / card_name
 
     if destination.exists() and not refresh:

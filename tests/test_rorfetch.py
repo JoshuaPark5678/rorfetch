@@ -74,6 +74,11 @@ class TestDataset(unittest.TestCase):
             self.assertNotIn(item["slug"], slugs)
             slugs.add(item["slug"])
 
+    def test_every_item_has_an_icon_url(self):
+        for item in self.items:
+            self.assertTrue(item["image_icon_url"].startswith("https://"))
+            self.assertIn(item["image_source"], ("wiki", "api"))
+
     def test_rarities_are_known(self):
         for item in self.items:
             self.assertIn(item["rarity"], rorfetch.RARITY_ORDER)
@@ -288,6 +293,26 @@ class TestImageRenderer(unittest.TestCase):
 
         config["art"]["mode"] = "kitty"
         self.assertEqual(rorfetch.choose_image_renderer(config), "kitty")
+
+
+class TestIconUrls(unittest.TestCase):
+    def test_prefers_the_wiki_icon(self):
+        item = {
+            "image_url": "https://example.com/api.webp",
+            "image_large_url": "https://example.com/api.png",
+            "image_icon_url": "https://example.com/wiki.png",
+        }
+        self.assertEqual(rorfetch.icon_url(item), "https://example.com/wiki.png")
+
+    def test_falls_back_to_the_api_image(self):
+        item = {
+            "image_url": "https://example.com/api.webp",
+            "image_large_url": "https://example.com/api.png",
+        }
+        self.assertEqual(rorfetch.icon_url(item), "https://example.com/api.png")
+
+        old_item = {"image_url": "https://example.com/api.webp"}
+        self.assertEqual(rorfetch.icon_url(old_item), "https://example.com/api.webp")
 
 
 class TestFastfetchConfig(unittest.TestCase):

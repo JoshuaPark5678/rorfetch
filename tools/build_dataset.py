@@ -28,6 +28,8 @@ from datetime import date
 from pathlib import Path
 
 API_ROOT = "https://riskofrain2api.herokuapp.com/api"
+WIKI_ROOT = "https://riskofrain2.wiki.gg"
+WIKI_API = WIKI_ROOT + "/api.php"
 
 # Endpoint name on the left, rarity fallback on the right. The fallback is
 # only used when a record does not carry its own rarity field.
@@ -55,7 +57,24 @@ RARITY_ORDER = [
     "Elite Equipment",
 ]
 
-USER_AGENT = "rorfetch/1.0 (dataset builder)"
+# The API's images are 33x33 thumbnails. The wiki hosts the game's item
+# icons at 128 or 256 pixels, which look much better in a terminal. Most
+# names match the wiki page name directly. These are the exceptions: API
+# typos and names that the wiki spells differently.
+WIKI_IMAGE_NAMES = {
+    "AtG Missle Mk.1": "AtG Missile Mk. 1",
+    "Razor Wire": "Razorwire",
+    "Shatter Spleen": "Shatterspleen",
+    "Lost seer's Lenses": "Lost Seer's Lenses",
+    "Disposable Missle Launcher": "Disposable Missile Launcher",
+    "Forgive Me PLease": "Forgive Me Please",
+    "Molotov(6-Pack)": "Molotov (6-Pack)",
+    "Seed of Life(Consumed": "Seed of Life (Consumed)",
+    "Silence Between Two Strikes.": "Silence Between Two Strikes",
+    "Trophy Hunter's Tricorn(Consumed)": "Trophy Hunter's Tricorn (Consumed)",
+}
+
+USER_AGENT = "rorfetch/1.2 (dataset builder)"
 REQUEST_TIMEOUT = 30
 
 # Cloudinary serves the stored thumbnails at 33x33. This transform asks for
@@ -155,6 +174,9 @@ def normalise_record(record, rarity_fallback):
     # A few sentences run together, as in "5 seconds.The plant heals".
     description = re.sub(r"([.!?])([A-Za-z])", r"\1 \2", description)
 
+    large_url = large_image_url(image_url)
+    wiki_name = WIKI_IMAGE_NAMES.get(name, name)
+
     item = {
         "name": name,
         "slug": slugify(name),
@@ -164,11 +186,73 @@ def normalise_record(record, rarity_fallback):
         "stack_type": (record.get("stackType") or "").strip(),
         "cooldown": cooldown,
         "image_url": image_url,
-        "image_large_url": large_image_url(image_url),
+        "image_large_url": large_url,
+        # Upgraded to a wiki icon when one is found. The API transform
+        # stays as the fallback for anything the wiki does not have.
+        "image_icon_url": large_url,
+        "image_source": "api",
         "api_id": record.get("_id", ""),
-        "wiki_url": "https://riskofrain2.wiki.gg/wiki/" + urllib.parse.quote(name.replace(" ", "_")),
+        "wiki_url": WIKI_ROOT + "/wiki/" + urllib.parse.quote(wiki_name.replace(" ", "_")),
     }
     return item
+
+
+def wiki_image_title(item):
+    """Return the File: title of an item's icon on the wiki."""
+    name = WIKI_IMAGE_NAMES.get(item["name"], item["name"])
+    return "File:" + name.replace(" ", "_") + ".png"
+
+
+def fetch_wiki_icons(items):
+    """Look up wiki icon URLs for every item.
+
+    The MediaWiki API accepts several titles per request, so this needs
+    five requests instead of one per item. Items without a wiki icon are
+    absent from the result, and the caller keeps the API image for them.
+    """
+    results = {}
+    batch_size = 40
+
+    for start in range(0, len(items), batch_size):
+        batch = items[start:start + batch_size]
+        lookup = {}
+        titles = []
+
+        for item in batch:
+            title = wiki_image_title(item)
+            lookup[title.lower()] = item["name"]
+            titles.append(title)
+
+        parameters = urllib.parse.urlencode(
+            {
+                "action": "query",
+                "titles": "|".join(titles),
+                "prop": "imageinfo",
+                "iiprop": "url|size",
+                "format": "json",
+            }
+        )
+        data = fetch_json(WIKI_API + "?" + parameters)
+        pages = data.get("query", {}).get("pages", {})
+
+        for page in pages.values():
+            info = page.get("imageinfo")
+
+            if not info:
+                continue
+
+            # MediaWiki returns titles with spaces, while the titles in
+            # the request use underscores. Lowercase makes the lookup
+            # tolerant of the small spelling differences in item names.
+            key = page.get("title", "").replace(" ", "_").lower()
+            name = lookup.get(key)
+
+            if name is None:
+                continue
+
+            results[name] = info[0]
+
+    return results
 
 
 def rarity_sort_key(item):
@@ -220,6 +304,24 @@ def build_dataset():
     if not items:
         raise DatasetError("the API returned no usable items")
 
+    # The wiki has larger icons than the API. If it cannot be reached,
+    # the dataset is still usable with the API images.
+    try:
+        wiki_icons = fetch_wiki_icons(items)
+    except DatasetError as error:
+        print(
+            f"warning: could not read wiki icons, using API images: {error}",
+            file=sys.stderr,
+        )
+        wiki_icons = {}
+
+    for item in items:
+        info = wiki_icons.get(item["name"])
+
+        if info:
+            item["image_icon_url"] = info["url"]
+            item["image_source"] = "wiki"
+
     items.sort(key=rarity_sort_key)
 
     dataset = {
@@ -263,6 +365,14 @@ def main():
 
     print(f"wrote {dataset['item_count']} items to {args.output}")
     print(f"generated: {dataset['generated']}")
+
+    wiki_count = 0
+
+    for item in dataset["items"]:
+        if item["image_source"] == "wiki":
+            wiki_count = wiki_count + 1
+
+    print(f"  icons: {wiki_count} from the wiki, {dataset['item_count'] - wiki_count} from the API")
 
     for endpoint, count in dataset["endpoints"].items():
         print(f"  {endpoint}: {count}")

@@ -2,6 +2,17 @@
 
 All notable changes to rorfetch are recorded here.
 
+## 1.2.0 - 2026-12-02
+
+- Item icons now come from the community wiki at 128 or 256 px instead of
+  the API's 33 px thumbnails, with the API image as a fallback
+- Icon cache names include a hash of the image URL, so a dataset update
+  downloads the new image instead of reusing the old one
+- Cards inherit the icon hash, so they are rebuilt when the source image
+  changes
+- Added a mapping for the ten items whose API names differ from the wiki
+  file names
+
 ## 1.1.0 - 2026-12-02
 
 - Native item images in Kitty, WezTerm and Ghostty, at full resolution

@@ -20,8 +20,10 @@ item's rarity and effect underneath the name.
 ```
 
 The item is different on every run unless you ask for a specific one.
-Icons are downloaded once from the community Risk of Rain 2 API and then
-cached, so a normal run makes no network requests.
+Item data comes from the community Risk of Rain 2 API, and the icons come
+from the community wiki at 128 or 256 px, which is much sharper than the
+API's 33 px thumbnails. Each icon is downloaded once and then cached, so a
+normal run makes no network requests.
 
 ## Features
 
@@ -29,6 +31,7 @@ cached, so a normal run makes no network requests.
   real chest odds
 - Item name, rarity, effect text, stacking type and cooldown
 - Rarity coloured card behind the icon
+- Icons at the game's native 128 or 256 px, not the API's 33 px thumbnails
 - Native, full resolution image in Kitty, WezTerm and Ghostty
 - ANSI art fallback rendered by chafa, so it also works in Alacritty,
   tmux and over SSH
@@ -300,6 +303,8 @@ looks like this:
   "cooldown": "none",
   "image_url": "https://.../Armor-Piercing_Rounds.webp",
   "image_large_url": "https://.../f_png,w_256/.../Armor-Piercing_Rounds.webp",
+  "image_icon_url": "https://riskofrain2.wiki.gg/images/Armor-Piercing_Rounds.png",
+  "image_source": "wiki",
   "wiki_url": "https://riskofrain2.wiki.gg/wiki/Armor-Piercing_Rounds"
 }
 ```
@@ -309,14 +314,20 @@ The file is built from the community API at
 rarity. `tools/build_dataset.py` downloads all seven, normalises the
 records, removes duplicates, and writes them in one sorted file.
 
-While running, rorfetch only reads the local file. The API is used once
-per icon, and never again after the icon is cached.
+While running, rorfetch only reads the local file. The network is used
+once per icon, and never again after the icon is cached.
 
 ### 2. Icon and card
 
-The API stores the icon as a small WebP thumbnail. The dataset builder
-rewrites each image URL into a Cloudinary transform that returns a
-256 by 256 PNG instead, which is a better size for the terminal.
+The API only stores the icon as a 33 by 33 WebP thumbnail, which looks
+soft when enlarged for the terminal. The dataset builder therefore asks
+the community wiki for the same icon, which it hosts at 128 or 256 px,
+and stores that URL in `image_icon_url`. If the wiki does not have an
+icon, the builder keeps the API image, enlarged to 256 px.
+
+Icons are cached under a name that includes a short hash of their URL, so
+updating the dataset downloads the larger image instead of reusing the
+old thumbnail.
 
 If Pillow is installed, the icon is drawn on a rounded square: a dark
 plate, a rarity coloured border, and a thin inner line. The result is
@@ -394,9 +405,11 @@ protocol. In that case keep chafa.
 
 ### The picture is blurry
 
-The API's source images are small thumbnails. `card_size` above 320 will
-not add detail. Lowering `logo.width` and `logo.height` makes each
-terminal cell cover fewer pixels, which usually looks sharper.
+The icons are the wiki's 128 or 256 px versions of the game artwork, so
+`card_size` above that will not add detail. Lowering `logo.width` and
+`logo.height` makes each terminal cell cover fewer pixels, which usually
+looks sharper. Old cached thumbnails are ignored automatically; use
+`rorfetch --clear-cache` if you want to remove them.
 
 ### Colours are hard to read
 
@@ -443,8 +456,10 @@ checks error handling on a closed port.
 
 ## Credits and licence
 
-- Item data and icons come from the community API at
-  `riskofrain2api.herokuapp.com`, which hosts the images on Cloudinary.
+- Item data comes from the community API at
+  `riskofrain2api.herokuapp.com`, which hosts images on Cloudinary.
+- Item icons come from the community wiki at `riskofrain2.wiki.gg`,
+  which hosts them at 128 or 256 px. The API thumbnail is the fallback.
 - Chest rarity chances come from the community wiki's Chests page at
   `riskofrain2.wiki.gg/wiki/Chests`.
 - Item names, descriptions and artwork belong to Hopoo Games and
