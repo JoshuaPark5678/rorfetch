@@ -1,0 +1,68 @@
+{
+  "logo": {
+    "width": 22,
+    "height": 11,
+    "padding_right": 3,
+    "card": true,
+    "card_size": 320,
+    "card_background": "#141414"
+  },
+  "selection": {
+    "weighted": false,
+    "weights": {
+      "Common": 100,
+      "Uncommon": 30,
+      "Legendary": 4,
+      "Boss": 1,
+      "Lunar": 2,
+      "Void": 2,
+      "Equipment": 6,
+      "Lunar Equipment": 2,
+      "Elite Equipment": 2
+    }
+  },
+  "layout": {
+    "separator": "  ",
+    "max_width": 72,
+    "system_modules": [
+      "title",
+      "os",
+      "host",
+      "kernel",
+      "uptime",
+      "shell",
+      "wm",
+      "cpu",
+      "gpu",
+      "memory",
+      "disk",
+      "colors"
+    ]
+  },
+  "fastfetch": {
+    "command": "fastfetch",
+    "extra_args": []
+  },
+  "art": {
+    "mode": "auto",
+    "chafa_args": [
+      "--symbols",
+      "block+border",
+      "--fill",
+      "block"
+    ]
+  },
+  "theme": {
+    "rarity_colors": {
+      "Common": "#E8E8E8",
+      "Uncommon": "#3DD68C",
+      "Legendary": "#FF5C5C",
+      "Boss": "#FFC94A",
+      "Lunar": "#6FB7FF",
+      "Void": "#B36BFF",
+      "Equipment": "#FF9F43",
+      "Lunar Equipment": "#7FD8FF",
+      "Elite Equipment": "#FF7B72"
+    }
+  }
+}
